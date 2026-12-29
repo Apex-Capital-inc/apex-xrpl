@@ -4,13 +4,17 @@
   const RPCS = ["https://xrplcluster.com/", "https://xrpl.ws/"];
   const VHS = "https://data.xrpl.org/v1/network";
   const XRPSCAN = "https://api.xrpscan.com/api/v1";
+  const STALE_MS = 15 * 60 * 1000;
+  const STATUS_MAX_AGE_MS = 45 * 60 * 1000;
 
+  const preview = readPreview();
   const state = {
     lang: "fr",
-    key: (cfg.VALIDATOR_PUBLIC_KEY || "").trim(),
+    key: (preview.key || cfg.VALIDATOR_PUBLIC_KEY || "").trim(),
     validator: null,
     scan: null,
     reports: null,
+    uptime: null,
     tomlListed: false,
     tomlChecked: false,
     tomlHasValidators: false,
@@ -53,6 +57,37 @@
   function shortHash(hash) {
     if (!hash) return t("unavailable");
     return hash.slice(0, 10) + "…" + hash.slice(-8);
+  }
+  function isLocalPreviewHost() {
+    return location.hostname === "127.0.0.1" || location.hostname === "localhost";
+  }
+  function readPreview() {
+    if (!isLocalPreviewHost()) return {};
+    const params = new URLSearchParams(location.search);
+    return {
+      now: params.get("previewNow") || "",
+      key: params.get("previewKey") || "",
+      launch: params.get("previewLaunch") || "",
+    };
+  }
+  function nowMs() {
+    if (preview.now) {
+      const parsed = Date.parse(preview.now);
+      if (!Number.isNaN(parsed)) return parsed + (Date.now() - pageLoadedAt);
+    }
+    return Date.now();
+  }
+  const pageLoadedAt = Date.now();
+  function launchMs() {
+    const raw = preview.launch || cfg.LAUNCH_AT;
+    const parsed = Date.parse(raw);
+    return Number.isNaN(parsed) ? Infinity : parsed;
+  }
+  function launched() {
+    return nowMs() >= launchMs();
+  }
+  function validatorLiveAllowed() {
+    return launched() && Boolean(state.key);
   }
 
   async function rpc(method, params) {
@@ -109,7 +144,7 @@
   }
 
   function domainVerified() {
-    if (!state.key) return false;
+    if (!validatorLiveAllowed()) return false;
     const scanVerified = state.scan && state.scan.meta && state.scan.meta.verified === true;
     const domain = (state.scan && state.scan.domain) || (state.validator && state.validator.domain) || "";
     const domainMatches = !domain || domain === cfg.DOMAIN;
@@ -119,17 +154,158 @@
   }
 
   function unlMembership() {
+    if (!validatorLiveAllowed()) return [];
     const scanUnl = state.scan && Array.isArray(state.scan.unl) ? state.scan.unl.filter(Boolean) : [];
     const vhsUnl = state.validator && state.validator.unl ? [state.validator.unl] : [];
     return scanUnl.length ? scanUnl : vhsUnl;
   }
 
   function explorerUrl() {
-    return state.key ? "https://livenet.xrpl.org/validators/" + encodeURIComponent(state.key) : "https://livenet.xrpl.org/network/validators";
+    return validatorLiveAllowed()
+      ? "https://livenet.xrpl.org/validators/" + encodeURIComponent(state.key)
+      : "https://livenet.xrpl.org/network/validators";
   }
 
   function tomlUrl() {
     return "https://" + cfg.DOMAIN + cfg.TOML_PATH;
+  }
+
+  function dayStamp(value) {
+    return String(value || "").slice(0, 10);
+  }
+  function addUtcDays(day, count) {
+    const date = new Date(day + "T00:00:00.000Z");
+    date.setUTCDate(date.getUTCDate() + count);
+    return date.toISOString().slice(0, 10);
+  }
+
+  function computeUptime(now) {
+    if (!launched()) return { state: "countdown" };
+    if (!state.key) {
+      return { state: "pending", reason: "no_key", uninterrupted_hours: null };
+    }
+    const lastSeen = state.scan && state.scan.last_seen ? Date.parse(state.scan.last_seen) : NaN;
+    const agreement1h = state.validator && state.validator.agreement_1h;
+    const missed1h = agreement1h ? Number(agreement1h.missed) : NaN;
+    const total1h = agreement1h ? Number(agreement1h.total) : NaN;
+    const hasLastSeen = Number.isFinite(lastSeen);
+    const stale = hasLastSeen ? now - lastSeen > STALE_MS : false;
+    const recentMiss = Number.isFinite(missed1h) && (missed1h > 0 || total1h === 0);
+    if (!state.validator && !state.scan) {
+      return { state: "unavailable", reason: "no_public_observation", uninterrupted_hours: null };
+    }
+    if (!hasLastSeen && !agreement1h) {
+      return { state: "unavailable", reason: "no_current_observation", uninterrupted_hours: null };
+    }
+    const reports = Array.isArray(state.reports) ? state.reports : [];
+    if (!reports.length) {
+      return { state: "unavailable", reason: "no_daily_reports", uninterrupted_hours: null };
+    }
+    const days = reports
+      .map((row) => ({ day: dayStamp(row.date), missed: Number(row.missed) }))
+      .filter((row) => row.day)
+      .sort((a, b) => a.day.localeCompare(b.day));
+    let lastInterruptedDay = null;
+    for (let i = 0; i < days.length; i += 1) {
+      if (days[i].missed > 0) lastInterruptedDay = days[i].day;
+      if (i > 0) {
+        let cursor = addUtcDays(days[i - 1].day, 1);
+        while (cursor < days[i].day) {
+          lastInterruptedDay = cursor;
+          cursor = addUtcDays(cursor, 1);
+        }
+      }
+    }
+    if (stale || recentMiss) {
+      return {
+        state: "interrupted",
+        reason: stale ? "last_seen_stale" : "missed_validations_1h",
+        uninterrupted_hours: 0,
+        last_interrupted_day: lastInterruptedDay,
+      };
+    }
+    const streakDay = lastInterruptedDay ? addUtcDays(lastInterruptedDay, 1) : days[0].day;
+    const streakStartedAt = streakDay + "T00:00:00.000Z";
+    return {
+      state: "live",
+      uninterrupted_hours: Math.max(0, Math.floor((now - Date.parse(streakStartedAt)) / 3600000)),
+      streak_started_at: streakStartedAt,
+      last_interrupted_day: lastInterruptedDay,
+    };
+  }
+
+  function countdownParts(target) {
+    const remain = Math.max(0, target - nowMs());
+    const total = Math.floor(remain / 1000);
+    return {
+      days: Math.floor(total / 86400),
+      hours: Math.floor((total % 86400) / 3600),
+      minutes: Math.floor((total % 3600) / 60),
+      seconds: total % 60,
+    };
+  }
+
+  function pad(value) {
+    return String(value).padStart(2, "0");
+  }
+
+  function renderLaunchPanel() {
+    const panel = $("launch-panel");
+    const banner = $("demo-banner");
+    if (preview.now || preview.key || preview.launch) {
+      banner.hidden = false;
+      banner.textContent = t("demoBanner");
+    } else {
+      banner.hidden = true;
+    }
+    panel.hidden = false;
+    if (!launched()) {
+      const parts = countdownParts(launchMs());
+      panel.innerHTML =
+        "<p class='launch-kicker'></p><h2 class='launch-title'></h2><p class='launch-lead'></p>" +
+        "<div class='countdown-grid'>" +
+        "<div class='countdown-unit'><span class='countdown-value' id='cd-days'></span><span class='countdown-label'></span></div>" +
+        "<div class='countdown-unit'><span class='countdown-value' id='cd-hours'></span><span class='countdown-label'></span></div>" +
+        "<div class='countdown-unit'><span class='countdown-value' id='cd-minutes'></span><span class='countdown-label'></span></div>" +
+        "<div class='countdown-unit'><span class='countdown-value' id='cd-seconds'></span><span class='countdown-label'></span></div>" +
+        "</div><p class='launch-note' id='launch-at'></p>";
+      panel.querySelector(".launch-kicker").textContent = t("countdownKicker");
+      panel.querySelector(".launch-title").textContent = t("countdownTitle");
+      panel.querySelector(".launch-lead").textContent = t("countdownLead");
+      const labels = panel.querySelectorAll(".countdown-label");
+      labels[0].textContent = t("countdownDays");
+      labels[1].textContent = t("countdownHours");
+      labels[2].textContent = t("countdownMinutes");
+      labels[3].textContent = t("countdownSeconds");
+      $("cd-days").textContent = String(parts.days);
+      $("cd-hours").textContent = pad(parts.hours);
+      $("cd-minutes").textContent = pad(parts.minutes);
+      $("cd-seconds").textContent = pad(parts.seconds);
+      $("launch-at").textContent = t("launchAtLabel") + ": " + formatLocalDateTime(new Date(launchMs()));
+      return;
+    }
+
+    const uptime = state.uptime || computeUptime(nowMs());
+    const pillClass = uptime.state === "live" ? "" : uptime.state;
+    const pillText = uptime.state === "live"
+      ? t("liveLabel")
+      : uptime.state === "interrupted"
+        ? t("interruptedLabel")
+        : uptime.state === "pending"
+          ? t("uptimePending")
+          : t("uptimeUnavailable");
+    const hours = uptime.state === "live" || uptime.state === "interrupted"
+      ? String(uptime.uninterrupted_hours)
+      : t("unavailable");
+    panel.innerHTML =
+      "<div class='live-row'><div class='live-pill " + pillClass + "'><span class='live-dot'></span><span class='live-text'></span></div></div>" +
+      "<p class='uptime-hours'><span class='uptime-value'></span><span class='uptime-caption'></span></p>" +
+      "<div class='launch-note'><details><summary></summary><p></p></details></div>";
+    panel.querySelector(".live-text").textContent = pillText;
+    panel.querySelector(".uptime-value").textContent = hours;
+    panel.querySelector(".uptime-caption").textContent = t("uninterruptedHours");
+    panel.querySelector("summary").textContent = t("interruptionHelp");
+    panel.querySelector(".launch-note p").textContent = t("uninterruptedNote");
   }
 
   function setLang(lang) {
@@ -190,7 +366,7 @@
     const badge = document.createElement("div");
     badge.className = "badge " + (verified ? "verified" : "pending");
     badge.id = "trust-badge";
-    if (!state.key) badge.textContent = t("pendingVerify");
+    if (!validatorLiveAllowed()) badge.textContent = t("pendingVerify");
     else badge.textContent = verified ? t("verified") : t("unverified");
     row.appendChild(badge);
 
@@ -211,7 +387,7 @@
     row.appendChild(toml);
 
     const unl = unlMembership();
-    if (state.key && unl.length) {
+    if (validatorLiveAllowed() && unl.length) {
       const u = document.createElement("div");
       u.className = "badge";
       u.id = "unl-badge";
@@ -221,30 +397,32 @@
   }
 
   function render() {
+    renderLaunchPanel();
     renderBadges();
     const pending = $("pending");
-    pending.hidden = Boolean(state.key);
+    pending.hidden = validatorLiveAllowed();
     pending.textContent = t("pendingKey");
 
+    const showValidator = validatorLiveAllowed();
     const v = state.validator;
     const a1 = v && v.agreement_1h;
     const a24 = v && v.agreement_24h;
     const a30 = v && v.agreement_30day;
     $("metrics").innerHTML = [
-      metric(t("agreement1h"), state.key && a1 ? pct(a1.score) : t("unavailable"), a1 ? t("missed") + ": " + a1.missed + " / " + a1.total : ""),
-      metric(t("agreement24h"), state.key && a24 ? pct(a24.score) : t("unavailable"), a24 ? t("missed") + ": " + a24.missed + " / " + a24.total : ""),
-      metric(t("agreement30d"), state.key && a30 ? pct(a30.score) : t("unavailable"), a30 ? t("missed") + ": " + a30.missed + " / " + a30.total : ""),
-      metric(t("observed"), state.key && a24 ? fmt(a24.total - a24.missed) : t("unavailable"), t("agreement24h")),
-      metric(t("version"), state.key ? fmt((state.scan && state.scan.server_version && state.scan.server_version.version) || (v && v.server_version)) : t("unavailable")),
-      metric(t("chain"), state.key && v ? fmt(v.current_index) : t("unavailable"), v && v.chain ? v.chain : ""),
-      metric(t("lastSeen"), state.key && state.scan && state.scan.last_seen ? when(state.scan.last_seen) : t("unavailable")),
+      metric(t("agreement1h"), showValidator && a1 ? pct(a1.score) : t("unavailable"), a1 && showValidator ? t("missed") + ": " + a1.missed + " / " + a1.total : ""),
+      metric(t("agreement24h"), showValidator && a24 ? pct(a24.score) : t("unavailable"), a24 && showValidator ? t("missed") + ": " + a24.missed + " / " + a24.total : ""),
+      metric(t("agreement30d"), showValidator && a30 ? pct(a30.score) : t("unavailable"), a30 && showValidator ? t("missed") + ": " + a30.missed + " / " + a30.total : ""),
+      metric(t("observed"), showValidator && a24 ? fmt(a24.total - a24.missed) : t("unavailable"), t("agreement24h")),
+      metric(t("version"), showValidator ? fmt((state.scan && state.scan.server_version && state.scan.server_version.version) || (v && v.server_version)) : t("unavailable")),
+      metric(t("chain"), showValidator && v ? fmt(v.current_index) : t("unavailable"), v && showValidator && v.chain ? v.chain : ""),
+      metric(t("lastSeen"), showValidator && state.scan && state.scan.last_seen ? when(state.scan.last_seen) : t("unavailable")),
       metric(t("ledgerIndex"), state.network ? fmt(state.network.ledgerIndex) : t("loading")),
     ].join("");
 
     const votes = (state.scan && state.scan.votes && state.scan.votes.amendments) || (v && v.amendments) || [];
     const voteRoot = $("votes");
     voteRoot.innerHTML = "";
-    if (!state.key || !votes.length) {
+    if (!showValidator || !votes.length) {
       voteRoot.textContent = t("noVotes");
     } else {
       votes.forEach((item) => {
@@ -270,7 +448,7 @@
       [t("version"), fmt(n.buildVersion)],
     ].map(([k, val]) => "<div class='statline'><span>" + k + "</span><strong>" + val + "</strong></div>").join("");
 
-    $("updated").textContent = t("updated") + ": " + formatLocalDateTime(new Date());
+    $("updated").textContent = t("updated") + ": " + formatLocalDateTime(new Date(nowMs()));
     $("status").textContent = state.error || "";
   }
 
@@ -303,18 +481,31 @@
   }
 
   async function loadValidator() {
-    if (!state.key) return;
+    if (!validatorLiveAllowed()) {
+      state.validator = null;
+      state.scan = null;
+      state.reports = null;
+      state.uptime = launched() ? computeUptime(nowMs()) : null;
+      return;
+    }
     const key = encodeURIComponent(state.key);
-    const [validator, scanDetail, registry] = await Promise.all([
+    const [validator, scanDetail, registry, reportsBody, status] = await Promise.all([
       getJson(VHS + "/validator/" + key).catch(() => null),
       getJson(XRPSCAN + "/validator/" + key).catch(() => null),
       getJson(XRPSCAN + "/validatorregistry").catch(() => null),
+      getJson(VHS + "/validator/" + key + "/reports").catch(() => null),
+      getJson("uptime-status.json").catch(() => null),
     ]);
     const scanRow = Array.isArray(registry)
       ? registry.find((row) => row && (row.master_key === state.key || row.validation_public_key === state.key))
       : null;
     state.validator = validator;
     state.scan = scanRow || scanDetail;
+    state.reports = reportsBody && Array.isArray(reportsBody.reports) ? reportsBody.reports : null;
+    const computed = computeUptime(nowMs());
+    const statusFresh = status && status.generated_at && (nowMs() - Date.parse(status.generated_at) <= STATUS_MAX_AGE_MS);
+    const statusMatches = status && status.public_key === state.key;
+    state.uptime = statusFresh && statusMatches && status.state ? status : computed;
   }
 
   async function refresh() {
@@ -341,4 +532,13 @@
   setLang(initLang());
   refresh();
   setInterval(refresh, 15000);
+  let wasLaunched = launched();
+  setInterval(function () {
+    const nowLaunched = launched();
+    if (!nowLaunched) render();
+    else if (!wasLaunched) {
+      wasLaunched = true;
+      refresh();
+    }
+  }, 1000);
 })();

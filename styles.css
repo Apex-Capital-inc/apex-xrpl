@@ -166,6 +166,116 @@ h1 { font-size: clamp(1.8rem, 5vw, 3rem); line-height: 1.15; margin: 0 0 12px; }
   color: var(--muted);
 }
 
+.launch-panel {
+  margin: 8px auto 18px;
+  max-width: 760px;
+  padding: 22px 18px 18px;
+  border-radius: 24px;
+  border: 1px solid var(--line);
+  background:
+    linear-gradient(180deg, rgba(30, 140, 255, 0.16), rgba(14, 26, 51, 0.92));
+  box-shadow: var(--shadow);
+}
+.launch-kicker {
+  margin: 0 0 8px;
+  color: var(--blue);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  font-size: 11px;
+}
+.launch-title {
+  margin: 0 0 8px;
+  font-size: clamp(1.3rem, 3vw, 1.8rem);
+}
+.launch-lead, .launch-note {
+  margin: 0 auto;
+  color: var(--muted);
+  max-width: 40rem;
+  font-size: 14px;
+}
+.countdown-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin: 18px 0 12px;
+}
+.countdown-unit {
+  padding: 12px 8px;
+  border-radius: 16px;
+  background: rgba(6, 12, 24, 0.55);
+  border: 1px solid rgba(30, 140, 255, 0.28);
+}
+.countdown-value {
+  display: block;
+  font-size: clamp(1.6rem, 5vw, 2.4rem);
+  font-variant-numeric: tabular-nums;
+  color: #ffffff;
+  line-height: 1.1;
+}
+.countdown-label {
+  display: block;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+.live-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  margin: 8px 0 14px;
+}
+.live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 999px;
+  padding: 8px 14px;
+  border: 1px solid rgba(125, 206, 160, 0.5);
+  color: var(--ok);
+  background: rgba(125, 206, 160, 0.08);
+  font-weight: 600;
+}
+.live-pill.interrupted, .live-pill.pending, .live-pill.unavailable {
+  border-color: var(--line);
+  color: var(--pending);
+  background: rgba(255,255,255,0.03);
+}
+.live-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 4px rgba(125, 206, 160, 0.16);
+}
+.uptime-hours {
+  font-size: clamp(2rem, 6vw, 3.2rem);
+  font-variant-numeric: tabular-nums;
+  margin: 0;
+  color: #ffffff;
+}
+.uptime-value {
+  display: block;
+  font-size: clamp(2.4rem, 7vw, 3.6rem);
+  font-variant-numeric: tabular-nums;
+  color: #ffffff;
+  line-height: 1.05;
+}
+.uptime-caption {
+  display: block;
+  margin-top: 6px;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.launch-note details { border: 0; padding: 8px 0 0; }
+.launch-note summary { color: #9ec9ff; }
+
 .votes { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip {
   border-radius: 999px;
@@ -212,6 +322,15 @@ footer {
   text-align: center;
   padding: 10px 16px;
   font-weight: 700;
+}
+
+@media (max-width: 520px) {
+  .countdown-grid { gap: 6px; }
+  .countdown-unit { padding: 10px 4px; }
+  .countdown-label {
+    font-size: 10px;
+    letter-spacing: 0.02em;
+  }
 }
 
 @media (min-width: 760px) {
