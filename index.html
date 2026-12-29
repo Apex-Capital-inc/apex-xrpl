@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>APEX XRPL | Validateur XRP Ledger d'Apex Capital Inc.</title>
+  <meta name="description" content="Validateur XRPL exploité par Apex Capital Inc. au Québec, Canada. Indicateurs publics de performance, sans récompense financière." />
+  <link rel="icon" href="favicon.png" type="image/png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <a class="skip" href="#contenu" data-i18n="skip">Aller au contenu</a>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand-mini" href="./" aria-label="APEX XRPL Validator">
+        <img src="mark.png" alt="" width="40" height="34" />
+      </a>
+      <div class="langs" role="group" aria-label="Language">
+        <button type="button" data-lang="fr">FR</button>
+        <button type="button" data-lang="en">EN</button>
+        <button type="button" data-lang="es">ES</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="contenu" class="wrap">
+    <section class="hero">
+      <img class="hero-logo" src="apex-xrpl-logo.png" alt="APEX XRPL Validator" width="1600" height="768" />
+      <p class="kicker" data-i18n="kicker">Apex Capital Inc. · Québec, Canada</p>
+      <h1 data-i18n="heroTitle">Performance du nœud et du validateur XRPL</h1>
+      <p class="lead" data-i18n="heroLead">Un validateur XRPL exploité par Apex Capital Inc. au Québec, Canada.</p>
+      <div class="badge-row" id="badges"></div>
+      <p class="pending-box" id="pending" data-i18n="pendingKey"></p>
+      <p class="muted" id="status"></p>
+    </section>
+
+    <section aria-labelledby="perf-title">
+      <h2 id="perf-title" data-i18n="perfTitle">Indicateurs de performance</h2>
+      <p class="muted" data-i18n="perfLead"></p>
+      <div class="metrics" id="metrics"></div>
+      <div class="panel">
+        <h3 data-i18n="votes">Votes d'amendement</h3>
+        <div class="votes" id="votes"></div>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="net-title">
+      <h2 id="net-title" data-i18n="networkTitle">Réseau XRP Ledger en direct</h2>
+      <div id="network"></div>
+    </section>
+
+    <section class="panel edu" aria-labelledby="edu-title">
+      <h2 id="edu-title" data-i18n="eduTitle">Comprendre un nœud et un validateur</h2>
+      <div id="edu-list"></div>
+    </section>
+
+    <section class="panel" aria-labelledby="faq-title">
+      <h2 id="faq-title" data-i18n="faqTitle">Questions fréquentes</h2>
+      <div id="faq-list"></div>
+    </section>
+
+    <section class="panel">
+      <h2 data-i18n="sourcesTitle">Sources</h2>
+      <p class="sources">
+        <a href="https://xrpl.org/docs/concepts/consensus-protocol" target="_blank" rel="noopener noreferrer">xrpl.org consensus</a> ·
+        <a href="https://xrpl.org/docs/concepts/networks-and-servers/amendments" target="_blank" rel="noopener noreferrer">xrpl.org amendments</a> ·
+        <a href="https://xrpl.org/docs/references/xrp-ledger-toml" target="_blank" rel="noopener noreferrer">xrp-ledger.toml</a> ·
+        <a href="https://data.xrpl.org/docs/API" target="_blank" rel="noopener noreferrer">Validator History Service</a> ·
+        <a href="https://xrplcluster.com/" target="_blank" rel="noopener noreferrer">xrplcluster.com</a>
+      </p>
+      <p class="muted" id="updated"></p>
+    </section>
+  </main>
+
+  <footer class="wrap">
+    <img class="company-logo" src="apex-logo-capital-light.png" alt="Apex Capital Inc." />
+    <p class="slogan">Building A Better Tomorrow Together</p>
+    <p data-i18n="disclaimer"></p>
+    <p>Apex Capital Inc. · Québec, Canada</p>
+  </footer>
+
+  <script src="config.js"></script>
+  <script src="i18n.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

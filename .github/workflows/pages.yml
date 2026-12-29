@@ -1,0 +1,40 @@
+# Deploy the public APEX XRPL validator site to GitHub Pages.
+# This account can publish Pages only from a public repository, so the
+# deploy job is skipped while the repository remains private.
+name: Deploy APEX XRPL validator site
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.repository_visibility == 'public'
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+      - name: Upload artifact
+        # v3 includes dotfiles such as .well-known and .nojekyll, and still
+        # excludes .git and .github. v4 drops those hidden files by default.
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

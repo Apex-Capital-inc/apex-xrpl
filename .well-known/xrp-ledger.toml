@@ -1,0 +1,26 @@
+# xrp-ledger.toml : Apex Capital Inc. / Apex Institute
+# Spécification : https://xrpl.org/docs/references/xrp-ledger-toml
+# FR : Apex Institute n'est pas affilié à la XRP Ledger Foundation ni à Ripple, et n'est pas approuvé par eux.
+# EN : Apex Institute is not affiliated with, nor endorsed by, the XRP Ledger Foundation or Ripple.
+# ES : Apex Institute no está afiliado a la XRP Ledger Foundation ni a Ripple, ni cuenta con su aval.
+
+[METADATA]
+modified = 2026-12-17T15:00:00.000Z
+
+[[PRINCIPALS]]
+name = "Rémi D'Aoust"
+email = "Apex.Capital@icloud.com"
+
+[ORGANIZATION]
+name = "Apex Capital Inc."
+website = "https://apexcapital.finance"
+
+[[ACCOUNTS]]
+address = "rHaL26smMq8W2gizobEdiYUeUp1Wi22y3a"
+network = "main"
+desc = "Apex Institute: course certificate issuer (XRPL Credentials) / émetteur des certificats de formation / emisor de los certificados de formación"
+
+[[ACCOUNTS]]
+address = "rGcenuvqTJLTUF4icNi7Eo93n4hDWqTK3q"
+network = "testnet"
+desc = "Apex Institute: Testnet graduate diploma issuer (XLS-70 APEX_INSTITUTE_GRADUATE) / émetteur du diplôme Testnet / emisor del diploma Testnet"
