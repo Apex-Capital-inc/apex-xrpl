@@ -1,11 +1,14 @@
 (function () {
   const cfg = window.APEX_XRPL_CONFIG;
   const I18N = window.APEX_XRPL_I18N;
+  const Uptime = window.APEX_XRPL_UPTIME;
   const RPCS = ["https://xrplcluster.com/", "https://xrpl.ws/"];
   const VHS = "https://data.xrpl.org/v1/network";
   const XRPSCAN = "https://api.xrpscan.com/api/v1";
-  const STALE_MS = 15 * 60 * 1000;
-  const STATUS_MAX_AGE_MS = 45 * 60 * 1000;
+  const STATUS_URLS = [
+    "https://raw.githubusercontent.com/Apex-Capital-inc/apex-xrpl/uptime-state/uptime-status.json",
+    "uptime-status.json",
+  ];
 
   const preview = readPreview();
   const state = {
@@ -13,8 +16,9 @@
     key: (preview.key || cfg.VALIDATOR_PUBLIC_KEY || "").trim(),
     validator: null,
     scan: null,
-    reports: null,
     uptime: null,
+    uptimeState: null,
+    registryOk: false,
     tomlListed: false,
     tomlChecked: false,
     tomlHasValidators: false,
@@ -44,6 +48,32 @@
       timeStyle: "short",
       timeZone: visitorTimeZone(),
     }).format(date);
+  }
+  function formatLaunchAtToronto(value) {
+    const date = value instanceof Date ? value : new Date(value);
+    if (Number.isNaN(date.getTime())) return t("unavailable");
+    const locale = { fr: "fr-CA", en: "en-CA", es: "es" }[state.lang] || "fr-CA";
+    const parts = {};
+    new Intl.DateTimeFormat(locale, {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: false,
+      timeZone: "America/Toronto",
+      timeZoneName: "short",
+    }).formatToParts(date).forEach((part) => {
+      parts[part.type] = part.value;
+    });
+    const zone = parts.timeZoneName || "America/Toronto";
+    if (state.lang === "fr") {
+      return parts.day + " " + parts.month + " " + parts.year + ", " + Number(parts.hour) + " h " + parts.minute + " (" + zone + ")";
+    }
+    if (state.lang === "es") {
+      return parts.day + " " + parts.month + " " + parts.year + ", " + Number(parts.hour) + ":" + parts.minute + " (" + zone + ")";
+    }
+    return parts.month + " " + parts.day + ", " + parts.year + ", " + parts.hour + ":" + parts.minute + " (" + zone + ")";
   }
   function when(value) {
     if (!value) return t("unavailable");
@@ -170,68 +200,46 @@
     return "https://" + cfg.DOMAIN + cfg.TOML_PATH;
   }
 
-  function dayStamp(value) {
-    return String(value || "").slice(0, 10);
+  function previewStateKey() {
+    return "apex-xrpl-preview-uptime:" + state.key;
   }
-  function addUtcDays(day, count) {
-    const date = new Date(day + "T00:00:00.000Z");
-    date.setUTCDate(date.getUTCDate() + count);
-    return date.toISOString().slice(0, 10);
+  function readPreviewState() {
+    try {
+      return JSON.parse(sessionStorage.getItem(previewStateKey()) || "null") || Uptime.emptyState();
+    } catch (_) {
+      return Uptime.emptyState();
+    }
+  }
+  function writePreviewState(next) {
+    try { sessionStorage.setItem(previewStateKey(), JSON.stringify(next)); } catch (_) {}
   }
 
-  function computeUptime(now) {
-    if (!launched()) return { state: "countdown" };
-    if (!state.key) {
-      return { state: "pending", reason: "no_key", uninterrupted_hours: null };
+  async function loadPublishedStatus() {
+    for (const url of STATUS_URLS) {
+      try {
+        const status = await getJson(url);
+        if (status && typeof status === "object") return status;
+      } catch (_) {}
     }
-    const lastSeen = state.scan && state.scan.last_seen ? Date.parse(state.scan.last_seen) : NaN;
-    const agreement1h = state.validator && state.validator.agreement_1h;
-    const missed1h = agreement1h ? Number(agreement1h.missed) : NaN;
-    const total1h = agreement1h ? Number(agreement1h.total) : NaN;
-    const hasLastSeen = Number.isFinite(lastSeen);
-    const stale = hasLastSeen ? now - lastSeen > STALE_MS : false;
-    const recentMiss = Number.isFinite(missed1h) && (missed1h > 0 || total1h === 0);
-    if (!state.validator && !state.scan) {
-      return { state: "unavailable", reason: "no_public_observation", uninterrupted_hours: null };
-    }
-    if (!hasLastSeen && !agreement1h) {
-      return { state: "unavailable", reason: "no_current_observation", uninterrupted_hours: null };
-    }
-    const reports = Array.isArray(state.reports) ? state.reports : [];
-    if (!reports.length) {
-      return { state: "unavailable", reason: "no_daily_reports", uninterrupted_hours: null };
-    }
-    const days = reports
-      .map((row) => ({ day: dayStamp(row.date), missed: Number(row.missed) }))
-      .filter((row) => row.day)
-      .sort((a, b) => a.day.localeCompare(b.day));
-    let lastInterruptedDay = null;
-    for (let i = 0; i < days.length; i += 1) {
-      if (days[i].missed > 0) lastInterruptedDay = days[i].day;
-      if (i > 0) {
-        let cursor = addUtcDays(days[i - 1].day, 1);
-        while (cursor < days[i].day) {
-          lastInterruptedDay = cursor;
-          cursor = addUtcDays(cursor, 1);
-        }
-      }
-    }
-    if (stale || recentMiss) {
-      return {
-        state: "interrupted",
-        reason: stale ? "last_seen_stale" : "missed_validations_1h",
-        uninterrupted_hours: 0,
-        last_interrupted_day: lastInterruptedDay,
-      };
-    }
-    const streakDay = lastInterruptedDay ? addUtcDays(lastInterruptedDay, 1) : days[0].day;
-    const streakStartedAt = streakDay + "T00:00:00.000Z";
-    return {
-      state: "live",
-      uninterrupted_hours: Math.max(0, Math.floor((now - Date.parse(streakStartedAt)) / 3600000)),
-      streak_started_at: streakStartedAt,
-      last_interrupted_day: lastInterruptedDay,
-    };
+    return null;
+  }
+
+  function applyLocalObservation(now) {
+    const lastSeen = state.scan && state.scan.last_seen ? state.scan.last_seen : null;
+    const observation = state.registryOk
+      ? { ok: true, lastSeen: lastSeen, agreement1h: state.validator && state.validator.agreement_1h }
+      : { ok: false };
+    const previous = preview.key ? readPreviewState() : (state.uptimeState || Uptime.emptyState());
+    const result = Uptime.applyObservation({
+      now: now,
+      launchAt: preview.launch || cfg.LAUNCH_AT,
+      key: state.key,
+      previousState: previous,
+      observation: observation,
+    });
+    if (preview.key) writePreviewState(result.state);
+    state.uptimeState = result.state;
+    return result.status;
   }
 
   function countdownParts(target) {
@@ -261,31 +269,33 @@
     panel.hidden = false;
     if (!launched()) {
       const parts = countdownParts(launchMs());
+      const showDays = parts.days > 0;
       panel.innerHTML =
-        "<p class='launch-kicker'></p><h2 class='launch-title'></h2><p class='launch-lead'></p>" +
-        "<div class='countdown-grid'>" +
-        "<div class='countdown-unit'><span class='countdown-value' id='cd-days'></span><span class='countdown-label'></span></div>" +
-        "<div class='countdown-unit'><span class='countdown-value' id='cd-hours'></span><span class='countdown-label'></span></div>" +
-        "<div class='countdown-unit'><span class='countdown-value' id='cd-minutes'></span><span class='countdown-label'></span></div>" +
-        "<div class='countdown-unit'><span class='countdown-value' id='cd-seconds'></span><span class='countdown-label'></span></div>" +
+        "<p class='launch-kicker'></p><h2 class='launch-title'></h2>" +
+        "<div class='countdown-grid" + (showDays ? "" : " cols-3") + "'>" +
+        (showDays ? "<div class='countdown-unit'><span class='countdown-value' id='cd-days'></span><span class='countdown-label' id='cd-days-label'></span></div>" : "") +
+        "<div class='countdown-unit'><span class='countdown-value' id='cd-hours'></span><span class='countdown-label' id='cd-hours-label'></span></div>" +
+        "<div class='countdown-unit'><span class='countdown-value' id='cd-minutes'></span><span class='countdown-label' id='cd-minutes-label'></span></div>" +
+        "<div class='countdown-unit'><span class='countdown-value' id='cd-seconds'></span><span class='countdown-label' id='cd-seconds-label'></span></div>" +
         "</div><p class='launch-note' id='launch-at'></p>";
       panel.querySelector(".launch-kicker").textContent = t("countdownKicker");
       panel.querySelector(".launch-title").textContent = t("countdownTitle");
-      panel.querySelector(".launch-lead").textContent = t("countdownLead");
-      const labels = panel.querySelectorAll(".countdown-label");
-      labels[0].textContent = t("countdownDays");
-      labels[1].textContent = t("countdownHours");
-      labels[2].textContent = t("countdownMinutes");
-      labels[3].textContent = t("countdownSeconds");
-      $("cd-days").textContent = String(parts.days);
+      if (showDays) {
+        $("cd-days").textContent = String(parts.days);
+        $("cd-days-label").textContent = t("countdownDays");
+      }
       $("cd-hours").textContent = pad(parts.hours);
       $("cd-minutes").textContent = pad(parts.minutes);
       $("cd-seconds").textContent = pad(parts.seconds);
-      $("launch-at").textContent = t("launchAtLabel") + ": " + formatLocalDateTime(new Date(launchMs()));
+      $("cd-hours-label").textContent = t("countdownHours");
+      $("cd-minutes-label").textContent = t("countdownMinutes");
+      $("cd-seconds-label").textContent = t("countdownSeconds");
+      $("launch-at").textContent = t("launchAtLabel") + ": " + formatLaunchAtToronto(new Date(launchMs()));
       return;
     }
 
-    const uptime = state.uptime || computeUptime(nowMs());
+    const uptime = state.uptime || { state: state.key ? "unavailable" : "pending" };
+    const hoursValue = Uptime.displayHours(uptime, nowMs());
     const pillClass = uptime.state === "live" ? "" : uptime.state;
     const pillText = uptime.state === "live"
       ? t("liveLabel")
@@ -294,9 +304,9 @@
         : uptime.state === "pending"
           ? t("uptimePending")
           : t("uptimeUnavailable");
-    const hours = uptime.state === "live" || uptime.state === "interrupted"
-      ? String(uptime.uninterrupted_hours)
-      : t("unavailable");
+    const hours = hoursValue === null || hoursValue === undefined
+      ? t("unavailable")
+      : String(hoursValue);
     panel.innerHTML =
       "<div class='live-row'><div class='live-pill " + pillClass + "'><span class='live-dot'></span><span class='live-text'></span></div></div>" +
       "<p class='uptime-hours'><span class='uptime-value'></span><span class='uptime-caption'></span></p>" +
@@ -484,28 +494,33 @@
     if (!validatorLiveAllowed()) {
       state.validator = null;
       state.scan = null;
-      state.reports = null;
-      state.uptime = launched() ? computeUptime(nowMs()) : null;
+      state.uptime = launched()
+        ? { state: state.key ? "unavailable" : "pending", uninterrupted_hours: null }
+        : null;
       return;
     }
     const key = encodeURIComponent(state.key);
-    const [validator, scanDetail, registry, reportsBody, status] = await Promise.all([
+    const [validator, registry, published] = await Promise.all([
       getJson(VHS + "/validator/" + key).catch(() => null),
-      getJson(XRPSCAN + "/validator/" + key).catch(() => null),
       getJson(XRPSCAN + "/validatorregistry").catch(() => null),
-      getJson(VHS + "/validator/" + key + "/reports").catch(() => null),
-      getJson("uptime-status.json").catch(() => null),
+      preview.key ? Promise.resolve(null) : loadPublishedStatus(),
     ]);
     const scanRow = Array.isArray(registry)
       ? registry.find((row) => row && (row.master_key === state.key || row.validation_public_key === state.key))
       : null;
     state.validator = validator;
-    state.scan = scanRow || scanDetail;
-    state.reports = reportsBody && Array.isArray(reportsBody.reports) ? reportsBody.reports : null;
-    const computed = computeUptime(nowMs());
-    const statusFresh = status && status.generated_at && (nowMs() - Date.parse(status.generated_at) <= STATUS_MAX_AGE_MS);
-    const statusMatches = status && status.public_key === state.key;
-    state.uptime = statusFresh && statusMatches && status.state ? status : computed;
+    state.scan = scanRow;
+    state.registryOk = Array.isArray(registry);
+    if (published && published.public_key === state.key && published.state && published.state !== "pending") {
+      state.uptime = published;
+      state.uptimeState = {
+        streak_started_at: published.streak_started_at || null,
+        last_observed_at: published.last_observed_at || null,
+        last_interruption_at: published.last_interruption_at || null,
+      };
+      return;
+    }
+    state.uptime = applyLocalObservation(nowMs());
   }
 
   async function refresh() {
@@ -539,6 +554,8 @@
     else if (!wasLaunched) {
       wasLaunched = true;
       refresh();
+    } else if (state.uptime && state.uptime.state === "live") {
+      renderLaunchPanel();
     }
   }, 1000);
 })();

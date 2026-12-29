@@ -1,0 +1,48 @@
+# Persist validator observation state every 15 minutes.
+# This workflow writes only the uptime-state branch. It does not deploy Pages
+# and does not commit to main.
+name: Update validator uptime state
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: uptime-state
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+      - name: Load previous uptime state
+        run: |
+          mkdir -p /tmp/uptime-state
+          if git ls-remote --exit-code --heads origin uptime-state >/dev/null 2>&1; then
+            git fetch origin uptime-state
+            git show origin/uptime-state:uptime-state.json > /tmp/uptime-state/uptime-state.json || true
+            git show origin/uptime-state:uptime-status.json > /tmp/uptime-state/uptime-status.json || true
+          fi
+      - name: Update observation state
+        run: node scripts/compute-uptime.mjs --state /tmp/uptime-state/uptime-state.json --status /tmp/uptime-state/uptime-status.json
+      - name: Publish state branch
+        run: |
+          if [ ! -f /tmp/uptime-state/uptime-status.json ]; then
+            echo "No status written; polling skipped."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan uptime-state-publish
+          git rm -rf . >/dev/null 2>&1 || true
+          cp /tmp/uptime-state/uptime-state.json uptime-state.json
+          cp /tmp/uptime-state/uptime-status.json uptime-status.json
+          git add uptime-state.json uptime-status.json
+          git commit -m "Update validator uptime state"
+          git push origin HEAD:uptime-state --force

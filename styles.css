@@ -184,8 +184,8 @@ h1 { font-size: clamp(1.8rem, 5vw, 3rem); line-height: 1.15; margin: 0 0 12px; }
   font-size: 11px;
 }
 .launch-title {
-  margin: 0 0 8px;
-  font-size: clamp(1.3rem, 3vw, 1.8rem);
+  margin: 0 0 14px;
+  font-size: clamp(1.8rem, 5vw, 2.8rem);
 }
 .launch-lead, .launch-note {
   margin: 0 auto;
@@ -196,21 +196,25 @@ h1 { font-size: clamp(1.8rem, 5vw, 3rem); line-height: 1.15; margin: 0 0 12px; }
 .countdown-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
-  margin: 18px 0 12px;
+  gap: 12px;
+  margin: 8px 0 16px;
+}
+.countdown-grid.cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .countdown-unit {
-  padding: 12px 8px;
-  border-radius: 16px;
+  padding: 16px 8px 14px;
+  border-radius: 18px;
   background: rgba(6, 12, 24, 0.55);
-  border: 1px solid rgba(30, 140, 255, 0.28);
+  border: 1px solid rgba(30, 140, 255, 0.38);
 }
 .countdown-value {
   display: block;
-  font-size: clamp(1.6rem, 5vw, 2.4rem);
+  font-size: clamp(2.4rem, 9vw, 4.2rem);
   font-variant-numeric: tabular-nums;
   color: #ffffff;
-  line-height: 1.1;
+  line-height: 1.05;
+  font-weight: 700;
 }
 .countdown-label {
   display: block;

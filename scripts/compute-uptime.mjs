@@ -1,23 +1,37 @@
 #!/usr/bin/env node
 /**
- * Builds uptime-status.json from public validator observations.
- *
- * Interruption:
- * - xrpscan last_seen older than 15 minutes
- * - VHS agreement_1h missed > 0, or total == 0
- * - a UTC daily report with missed > 0
- * - a missing UTC day between the first and last report
- *
- * Daily reports cannot name the hour of a past miss, so the streak starts
- * at 00:00 UTC on the day after the last interrupted day.
+ * Poll public validator observations and persist streak state.
+ * Uses the same applyObservation() implementation as the browser.
  */
-import { writeFileSync } from "node:fs";
-import { readSiteConfig, validatePublicKey } from "./site-config.mjs";
+import { createRequire } from "node:module";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { readSiteConfig, validateLaunchAt, validatePublicKey } from "./site-config.mjs";
+
+const require = createRequire(import.meta.url);
+const Uptime = require("../uptime-core.js");
 
 const VHS = "https://data.xrpl.org/v1/network";
 const XRPSCAN = "https://api.xrpscan.com/api/v1";
-const STALE_MS = 15 * 60 * 1000;
 const UA = "apex-xrpl-uptime/1.0";
+
+function argValue(flag, fallback) {
+  const index = process.argv.indexOf(flag);
+  return index >= 0 ? process.argv[index + 1] : fallback;
+}
+
+function readJson(path, fallback) {
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch (_) {
+    return fallback;
+  }
+}
+
+function writeJson(path, value) {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, JSON.stringify(value, null, 2) + "\n");
+}
 
 async function getJson(url) {
   const res = await fetch(url, { headers: { "User-Agent": UA, Accept: "application/json" } });
@@ -25,145 +39,57 @@ async function getJson(url) {
   return res.json();
 }
 
-function dayStamp(value) {
-  return String(value || "").slice(0, 10);
-}
-
-function addUtcDays(day, count) {
-  const date = new Date(`${day}T00:00:00.000Z`);
-  date.setUTCDate(date.getUTCDate() + count);
-  return date.toISOString().slice(0, 10);
-}
-
-export function computeUptimeStatus({ now, key, validator, reports, scan }) {
-  const generatedAt = new Date(now).toISOString();
-  if (!key) {
+async function observe(key) {
+  const encoded = encodeURIComponent(key);
+  try {
+    const [registry, validator] = await Promise.all([
+      getJson(`${XRPSCAN}/validatorregistry`),
+      getJson(`${VHS}/validator/${encoded}`).catch(() => null),
+    ]);
+    if (!Array.isArray(registry)) throw new Error("validatorregistry is not a list");
+    const scan = registry.find((row) => row && (row.master_key === key || row.validation_public_key === key)) || null;
     return {
-      generated_at: generatedAt,
-      state: "pending",
-      reason: "no_key",
-      uninterrupted_hours: null,
-      streak_started_at: null,
+      ok: true,
+      lastSeen: scan && scan.last_seen ? scan.last_seen : null,
+      agreement1h: validator && validator.agreement_1h ? validator.agreement_1h : null,
     };
+  } catch (err) {
+    return { ok: false, error: String(err && err.message ? err.message : err) };
   }
-
-  const lastSeen = scan && scan.last_seen ? Date.parse(scan.last_seen) : NaN;
-  const agreement1h = validator && validator.agreement_1h;
-  const missed1h = agreement1h ? Number(agreement1h.missed) : NaN;
-  const total1h = agreement1h ? Number(agreement1h.total) : NaN;
-  const hasLastSeen = Number.isFinite(lastSeen);
-  const stale = hasLastSeen ? now - lastSeen > STALE_MS : false;
-  const recentMiss = Number.isFinite(missed1h) && (missed1h > 0 || total1h === 0);
-
-  if (!validator && !scan) {
-    return {
-      generated_at: generatedAt,
-      state: "unavailable",
-      reason: "no_public_observation",
-      uninterrupted_hours: null,
-      streak_started_at: null,
-    };
-  }
-
-  if (!hasLastSeen && !agreement1h) {
-    return {
-      generated_at: generatedAt,
-      state: "unavailable",
-      reason: "no_current_observation",
-      uninterrupted_hours: null,
-      streak_started_at: null,
-    };
-  }
-
-  if (!Array.isArray(reports) || reports.length === 0) {
-    return {
-      generated_at: generatedAt,
-      state: "unavailable",
-      reason: "no_daily_reports",
-      uninterrupted_hours: null,
-      streak_started_at: null,
-      last_seen: scan && scan.last_seen ? scan.last_seen : null,
-    };
-  }
-
-  const days = reports
-    .map((row) => ({
-      day: dayStamp(row.date),
-      missed: Number(row.missed),
-      total: Number(row.total),
-    }))
-    .filter((row) => row.day)
-    .sort((a, b) => a.day.localeCompare(b.day));
-
-  let lastInterruptedDay = null;
-  for (let i = 0; i < days.length; i += 1) {
-    const row = days[i];
-    if (row.missed > 0) lastInterruptedDay = row.day;
-    if (i > 0) {
-      let cursor = addUtcDays(days[i - 1].day, 1);
-      while (cursor < row.day) {
-        lastInterruptedDay = cursor;
-        cursor = addUtcDays(cursor, 1);
-      }
-    }
-  }
-
-  const interruptedNow = stale || recentMiss;
-  if (interruptedNow) {
-    return {
-      generated_at: generatedAt,
-      state: "interrupted",
-      reason: stale ? "last_seen_stale" : "missed_validations_1h",
-      uninterrupted_hours: 0,
-      streak_started_at: null,
-      last_seen: scan && scan.last_seen ? scan.last_seen : null,
-      last_interrupted_day: lastInterruptedDay,
-    };
-  }
-
-  const streakDay = lastInterruptedDay ? addUtcDays(lastInterruptedDay, 1) : days[0].day;
-  const streakStartedAt = `${streakDay}T00:00:00.000Z`;
-  const hours = Math.max(0, Math.floor((now - Date.parse(streakStartedAt)) / 3600000));
-  return {
-    generated_at: generatedAt,
-    state: "live",
-    reason: "observed_validations",
-    uninterrupted_hours: hours,
-    streak_started_at: streakStartedAt,
-    last_seen: scan && scan.last_seen ? scan.last_seen : null,
-    last_interrupted_day: lastInterruptedDay,
-    agreement_1h: agreement1h || null,
-  };
 }
 
 async function main() {
   const cfg = readSiteConfig();
   const key = validatePublicKey(cfg.VALIDATOR_PUBLIC_KEY);
+  const launchAt = validateLaunchAt(cfg.LAUNCH_AT);
   const now = Date.now();
-  let payload;
-  if (!key) {
-    payload = computeUptimeStatus({ now, key: "", validator: null, reports: null, scan: null });
-  } else {
-    const encoded = encodeURIComponent(key);
-    const [validator, reportsBody, registry] = await Promise.all([
-      getJson(`${VHS}/validator/${encoded}`).catch(() => null),
-      getJson(`${VHS}/validator/${encoded}/reports`).catch(() => null),
-      getJson(`${XRPSCAN}/validatorregistry`).catch(() => null),
-    ]);
-    const scan = Array.isArray(registry)
-      ? registry.find((row) => row && (row.master_key === key || row.validation_public_key === key))
-      : null;
-    payload = computeUptimeStatus({
+  const statePath = resolve(argValue("--state", "uptime-state.json"));
+  const statusPath = resolve(argValue("--status", "uptime-status.json"));
+  const previous = readJson(statePath, Uptime.emptyState());
+
+  if (!key || now < Date.parse(launchAt)) {
+    const result = Uptime.applyObservation({
       now,
+      launchAt,
       key,
-      validator,
-      reports: reportsBody && reportsBody.reports,
-      scan,
+      previousState: previous,
+      observation: { ok: true, lastSeen: null },
     });
-    payload.public_key = key;
+    console.log(JSON.stringify({ skipped: true, reason: result.status.reason }));
+    return;
   }
-  writeFileSync("uptime-status.json", JSON.stringify(payload, null, 2) + "\n");
-  console.log(JSON.stringify(payload));
+
+  const observation = await observe(key);
+  const result = Uptime.applyObservation({
+    now,
+    launchAt,
+    key,
+    previousState: previous,
+    observation,
+  });
+  writeJson(statePath, result.state);
+  writeJson(statusPath, result.status);
+  console.log(JSON.stringify(result.status));
 }
 
 const isDirectRun = process.argv[1] && process.argv[1].endsWith("compute-uptime.mjs");

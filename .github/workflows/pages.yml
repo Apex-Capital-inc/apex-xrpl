@@ -7,8 +7,6 @@ on:
   push:
     branches: ["main"]
   workflow_dispatch:
-  schedule:
-    - cron: "*/20 * * * *"
 
 permissions:
   contents: read
@@ -31,8 +29,6 @@ jobs:
         uses: actions/checkout@v4
       - name: Sync validator TOML from config.js
         run: node scripts/sync-validator-toml.mjs
-      - name: Compute uninterrupted-uptime status
-        run: node scripts/compute-uptime.mjs
       - name: Setup Pages
         uses: actions/configure-pages@v5
       - name: Upload artifact
