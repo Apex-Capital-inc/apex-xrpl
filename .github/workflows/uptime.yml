@@ -1,6 +1,7 @@
 # Persist validator observation state every 15 minutes.
 # This workflow writes only the uptime-state branch. It does not deploy Pages
-# and does not commit to main.
+# and does not commit to main. Skip while the repository is private so the
+# job does not spend Actions minutes before launch.
 name: Update validator uptime state
 
 on:
@@ -17,22 +18,36 @@ concurrency:
 
 jobs:
   update:
+    if: github.repository_visibility == 'public'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout main
         uses: actions/checkout@v4
       - name: Load previous uptime state
         run: |
+          set -euo pipefail
           mkdir -p /tmp/uptime-state
-          if git ls-remote --exit-code --heads origin uptime-state >/dev/null 2>&1; then
-            git fetch origin uptime-state
-            git show origin/uptime-state:uptime-state.json > /tmp/uptime-state/uptime-state.json || true
-            git show origin/uptime-state:uptime-status.json > /tmp/uptime-state/uptime-status.json || true
+          remote_ref="$(git ls-remote --heads origin refs/heads/uptime-state)"
+          if [ -n "$remote_ref" ]; then
+            git fetch origin +refs/heads/uptime-state:refs/uptime-state
+            git rev-parse --verify refs/uptime-state
+            git show refs/uptime-state:uptime-state.json > /tmp/uptime-state/uptime-state.json
+            git show refs/uptime-state:uptime-status.json > /tmp/uptime-state/uptime-status.json
+            echo "REQUIRE_STATE=1" >> "$GITHUB_ENV"
+          else
+            echo "REQUIRE_STATE=0" >> "$GITHUB_ENV"
           fi
       - name: Update observation state
-        run: node scripts/compute-uptime.mjs --state /tmp/uptime-state/uptime-state.json --status /tmp/uptime-state/uptime-status.json
+        run: |
+          set -euo pipefail
+          if [ "${REQUIRE_STATE}" = "1" ]; then
+            node scripts/compute-uptime.mjs --require-state --state /tmp/uptime-state/uptime-state.json --status /tmp/uptime-state/uptime-status.json
+          else
+            node scripts/compute-uptime.mjs --state /tmp/uptime-state/uptime-state.json --status /tmp/uptime-state/uptime-status.json
+          fi
       - name: Publish state branch
         run: |
+          set -euo pipefail
           if [ ! -f /tmp/uptime-state/uptime-status.json ]; then
             echo "No status written; polling skipped."
             exit 0

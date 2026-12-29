@@ -511,14 +511,15 @@
     state.validator = validator;
     state.scan = scanRow;
     state.registryOk = Array.isArray(registry);
-    if (published && published.public_key === state.key && published.state && published.state !== "pending") {
-      state.uptime = published;
+    if (published && published.public_key && published.public_key !== state.key) {
+      state.uptimeState = Uptime.emptyState();
+    } else if (published && published.public_key === state.key) {
       state.uptimeState = {
+        public_key: published.public_key,
         streak_started_at: published.streak_started_at || null,
         last_observed_at: published.last_observed_at || null,
         last_interruption_at: published.last_interruption_at || null,
       };
-      return;
     }
     state.uptime = applyLocalObservation(nowMs());
   }

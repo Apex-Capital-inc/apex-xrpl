@@ -20,10 +20,11 @@ function argValue(flag, fallback) {
   return index >= 0 ? process.argv[index + 1] : fallback;
 }
 
-function readJson(path, fallback) {
+function readJson(path, fallback, required) {
   try {
     return JSON.parse(readFileSync(path, "utf8"));
-  } catch (_) {
+  } catch (err) {
+    if (required) throw new Error(`Unable to read required state file ${path}: ${err.message}`);
     return fallback;
   }
 }
@@ -65,7 +66,8 @@ async function main() {
   const now = Date.now();
   const statePath = resolve(argValue("--state", "uptime-state.json"));
   const statusPath = resolve(argValue("--status", "uptime-status.json"));
-  const previous = readJson(statePath, Uptime.emptyState());
+  const requireState = process.argv.includes("--require-state");
+  const previous = readJson(statePath, Uptime.emptyState(), requireState);
 
   if (!key || now < Date.parse(launchAt)) {
     const result = Uptime.applyObservation({

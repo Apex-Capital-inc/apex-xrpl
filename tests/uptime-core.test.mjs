@@ -130,6 +130,7 @@ test("recovery starts a new streak at the next live observation", () => {
 test("source failure keeps the previous live state", () => {
   const started = new Date(LAUNCH_MS + 60_000).toISOString();
   const previous = {
+    public_key: KEY,
     streak_started_at: started,
     last_observed_at: new Date(LAUNCH_MS + 5 * 60_000).toISOString(),
     last_interruption_at: null,
@@ -154,4 +155,91 @@ test("display hours tick forward from streak_started_at while live", () => {
     last_observed_at: new Date(started + 2 * 3600_000).toISOString(),
   };
   assert.equal(Uptime.displayHours(status, started + 2 * 3600_000 + 10_000), 2);
+});
+
+test("display hours do not drop to 0 just because the stored poll is stale", () => {
+  const started = LAUNCH_MS + 60_000;
+  const status = {
+    state: "live",
+    streak_started_at: new Date(started).toISOString(),
+    last_observed_at: new Date(started).toISOString(),
+  };
+  assert.equal(Uptime.displayHours(status, started + 2 * 3600_000), 2);
+});
+
+test("a fresh last_seen applied on stale persisted state keeps the streak live", () => {
+  const started = new Date(LAUNCH_MS + 60_000).toISOString();
+  const previous = {
+    public_key: KEY,
+    streak_started_at: started,
+    last_observed_at: started,
+    last_interruption_at: null,
+  };
+  const now = LAUNCH_MS + 40 * 60_000;
+  const result = Uptime.applyObservation({
+    now,
+    launchAt: LAUNCH,
+    key: KEY,
+    previousState: previous,
+    observation: { ok: true, lastSeen: new Date(now - 15_000).toISOString() },
+  });
+  assert.equal(result.status.state, "live");
+  assert.equal(result.state.streak_started_at, started);
+  assert.equal(Uptime.displayHours(result.status, LAUNCH_MS + 3 * 3600_000), 2);
+});
+
+test("source failure keeps a live streak even if the stored poll is older than 15 minutes", () => {
+  const started = new Date(LAUNCH_MS + 60_000).toISOString();
+  const previous = {
+    public_key: KEY,
+    streak_started_at: started,
+    last_observed_at: started,
+    last_interruption_at: null,
+  };
+  const now = LAUNCH_MS + 40 * 60_000;
+  const result = Uptime.applyObservation({
+    now,
+    launchAt: LAUNCH,
+    key: KEY,
+    previousState: previous,
+    observation: { ok: false, error: "timeout" },
+  });
+  assert.equal(result.keptPrevious, true);
+  assert.equal(result.status.state, "live");
+  assert.equal(Uptime.displayHours(result.status, LAUNCH_MS + 3 * 3600_000), 2);
+  assert.deepEqual(result.state, previous);
+});
+
+test("a missing validator in the registry right after launch stays pending", () => {
+  const result = Uptime.applyObservation({
+    now: LAUNCH_MS + 30_000,
+    launchAt: LAUNCH,
+    key: KEY,
+    previousState: Uptime.emptyState(),
+    observation: { ok: true, lastSeen: null },
+  });
+  assert.equal(result.status.state, "pending");
+  assert.equal(result.status.reason, "not_yet_observed");
+  assert.equal(result.state.streak_started_at, null);
+});
+
+test("persisted state resets when the public key changes", () => {
+  const previous = {
+    public_key: KEY,
+    streak_started_at: new Date(LAUNCH_MS + 60_000).toISOString(),
+    last_observed_at: new Date(LAUNCH_MS + 60_000).toISOString(),
+    last_interruption_at: null,
+  };
+  const nextKey = "nHB1BVMv96GUa272VehmoCeGM61uLRHZVbxAG1i9kQ9Xzd1KVrh1";
+  const seen = LAUNCH_MS + 90_000;
+  const result = Uptime.applyObservation({
+    now: seen + 1_000,
+    launchAt: LAUNCH,
+    key: nextKey,
+    previousState: previous,
+    observation: { ok: true, lastSeen: new Date(seen).toISOString() },
+  });
+  assert.equal(result.state.public_key, nextKey);
+  assert.equal(result.state.streak_started_at, new Date(seen).toISOString());
+  assert.notEqual(result.state.streak_started_at, previous.streak_started_at);
 });
