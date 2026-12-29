@@ -24,3 +24,10 @@ desc = "Apex Institute: course certificate issuer (XRPL Credentials) / émetteur
 address = "rGcenuvqTJLTUF4icNi7Eo93n4hDWqTK3q"
 network = "testnet"
 desc = "Apex Institute: Testnet graduate diploma issuer (XLS-70 APEX_INSTITUTE_GRADUATE) / émetteur du diplôme Testnet / emisor del diploma Testnet"
+
+[[VALIDATORS]]
+public_key = "nHBRhtk5BG69iqVpgkZnxf8mmyZp2WP3Rd1fg1YHSo4YeDgpcNoH"
+attestation = "3281F2C7060133A4DC9A081BC374B11875E99971683B90D9545C6BEDA81C9807D4B428BB35E91646421330A1C4CFF4DC421A4E03CA324F5C0F7814A6C1118801"
+network = "main"
+owner_country = "ca"
+server_country = "ca"
