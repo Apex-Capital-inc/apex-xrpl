@@ -49,9 +49,9 @@
       timeZone: visitorTimeZone(),
     }).format(date);
   }
-  function formatLaunchAtToronto(value) {
+  function torontoParts(value, hour12) {
     const date = value instanceof Date ? value : new Date(value);
-    if (Number.isNaN(date.getTime())) return t("unavailable");
+    if (Number.isNaN(date.getTime())) return null;
     const locale = { fr: "fr-CA", en: "en-CA", es: "es" }[state.lang] || "fr-CA";
     const parts = {};
     new Intl.DateTimeFormat(locale, {
@@ -60,20 +60,47 @@
       year: "numeric",
       hour: "numeric",
       minute: "2-digit",
-      hour12: false,
+      second: "2-digit",
+      hour12: Boolean(hour12),
       timeZone: "America/Toronto",
       timeZoneName: "short",
     }).formatToParts(date).forEach((part) => {
       parts[part.type] = part.value;
     });
+    return parts;
+  }
+  function formatLaunchAtToronto(value) {
+    const parts = torontoParts(value, state.lang === "en");
+    if (!parts) return t("unavailable");
     const zone = parts.timeZoneName || "America/Toronto";
+    const minute = String(parts.minute).padStart(2, "0");
+    const second = String(parts.second).padStart(2, "0");
     if (state.lang === "fr") {
-      return parts.day + " " + parts.month + " " + parts.year + ", " + Number(parts.hour) + " h " + parts.minute + " (" + zone + ")";
+      return parts.day + " " + parts.month + " " + parts.year + ", " + Number(parts.hour) + " h " + minute + " min " + second + " s (" + zone + ")";
     }
     if (state.lang === "es") {
-      return parts.day + " " + parts.month + " " + parts.year + ", " + Number(parts.hour) + ":" + parts.minute + " (" + zone + ")";
+      return parts.day + " " + parts.month + " " + parts.year + ", " + Number(parts.hour) + ":" + minute + ":" + second + " (" + zone + ")";
     }
-    return parts.month + " " + parts.day + ", " + parts.year + ", " + parts.hour + ":" + parts.minute + " (" + zone + ")";
+    const hour = String(parts.hour).padStart(2, "0");
+    const dayPeriod = parts.dayPeriod ? " " + parts.dayPeriod : "";
+    return parts.month + " " + parts.day + ", " + parts.year + ", " + hour + ":" + minute + ":" + second + dayPeriod + " (" + zone + ")";
+  }
+  function formatTorontoDateTime(value) {
+    if (!value) return t("unavailable");
+    let date = value instanceof Date ? value : new Date(value);
+    if (Number.isNaN(date.getTime()) && typeof value === "string") {
+      const ripple = value.match(/^(\d{4})-([A-Za-z]{3})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/);
+      if (ripple) {
+        date = new Date(ripple[1] + " " + ripple[2] + " " + ripple[3] + " " + ripple[4] + ":" + ripple[5] + ":" + ripple[6] + " UTC");
+      }
+    }
+    if (Number.isNaN(date.getTime())) return t("unavailable");
+    const locale = { fr: "fr-CA", en: "en-CA", es: "es" }[state.lang] || "fr-CA";
+    return new Intl.DateTimeFormat(locale, {
+      dateStyle: "medium",
+      timeStyle: "medium",
+      timeZone: "America/Toronto",
+    }).format(date);
   }
   function when(value) {
     if (!value) return t("unavailable");
@@ -118,6 +145,19 @@
   }
   function validatorLiveAllowed() {
     return launched() && Boolean(state.key);
+  }
+  function validatorObserved() {
+    if (state.scan && (state.scan.master_key || state.scan.validation_public_key || state.scan.last_seen)) return true;
+    if (state.validator && (state.validator.validation_public_key || state.validator.signing_key || state.validator.domain || state.validator.agreement_1h || state.validator.agreement_24h)) return true;
+    return false;
+  }
+  function activationWaiting() {
+    return validatorLiveAllowed() && !validatorObserved();
+  }
+  function validatorMetricFallback() {
+    if (!launched()) return t("unavailable");
+    if (activationWaiting()) return t("activationPending");
+    return t("unavailable");
   }
 
   async function rpc(method, params) {
@@ -295,25 +335,30 @@
     }
 
     const uptime = state.uptime || { state: state.key ? "unavailable" : "pending" };
+    const waiting = activationWaiting();
     const hoursValue = Uptime.displayHours(uptime, nowMs());
-    const pillClass = uptime.state === "live" ? "" : uptime.state;
-    const pillText = uptime.state === "live"
-      ? t("liveLabel")
-      : uptime.state === "interrupted"
-        ? t("interruptedLabel")
-        : uptime.state === "pending"
-          ? t("uptimePending")
-          : t("uptimeUnavailable");
+    const pillClass = waiting ? "pending" : (uptime.state === "live" ? "" : uptime.state);
+    const pillText = waiting
+      ? t("activationPending")
+      : uptime.state === "live"
+        ? t("liveLabel")
+        : uptime.state === "interrupted"
+          ? t("interruptedLabel")
+          : uptime.state === "pending"
+            ? t("uptimePending")
+            : t("uptimeUnavailable");
     const hours = hoursValue === null || hoursValue === undefined
-      ? t("unavailable")
+      ? (waiting ? t("activationPending") : t("unavailable"))
       : String(hoursValue);
     panel.innerHTML =
       "<div class='live-row'><div class='live-pill " + pillClass + "'><span class='live-dot'></span><span class='live-text'></span></div></div>" +
-      "<p class='uptime-hours'><span class='uptime-value'></span><span class='uptime-caption'></span></p>" +
+      (waiting ? "" : "<p class='uptime-hours'><span class='uptime-value'></span><span class='uptime-caption'></span></p>") +
       "<div class='launch-note'><details><summary></summary><p></p></details></div>";
     panel.querySelector(".live-text").textContent = pillText;
-    panel.querySelector(".uptime-value").textContent = hours;
-    panel.querySelector(".uptime-caption").textContent = t("uninterruptedHours");
+    if (!waiting) {
+      panel.querySelector(".uptime-value").textContent = hours;
+      panel.querySelector(".uptime-caption").textContent = t("uninterruptedHours");
+    }
     panel.querySelector("summary").textContent = t("interruptionHelp");
     panel.querySelector(".launch-note p").textContent = t("uninterruptedNote");
   }
@@ -332,6 +377,7 @@
     });
     renderEdu();
     renderFaq();
+    renderIdentity();
     render();
   }
 
@@ -365,6 +411,23 @@
     });
   }
 
+  function renderIdentity() {
+    const key = state.key || cfg.VALIDATOR_PUBLIC_KEY || "";
+    $("master-key").textContent = key;
+    const copyBtn = $("copy-key");
+    copyBtn.textContent = t("copyKey");
+    const scan = $("xrpscan-link");
+    scan.href = "https://xrpscan.com/validator/" + encodeURIComponent(key);
+    $("toml-identity-link").href = cfg.TOML_PATH;
+    const steps = $("verify-steps");
+    steps.innerHTML = "";
+    (t("verifySteps") || []).forEach((step) => {
+      const li = document.createElement("li");
+      li.textContent = step;
+      steps.appendChild(li);
+    });
+  }
+
   function metric(label, value, hint) {
     return "<div class='metric'><div class='label'>" + label + "</div><div class='value'>" + value + "</div>" + (hint ? "<div class='hint'>" + hint + "</div>" : "") + "</div>";
   }
@@ -377,7 +440,9 @@
     badge.className = "badge " + (verified ? "verified" : "pending");
     badge.id = "trust-badge";
     if (!validatorLiveAllowed()) badge.textContent = t("pendingVerify");
-    else badge.textContent = verified ? t("verified") : t("unverified");
+    else if (verified) badge.textContent = t("verified");
+    else if (activationWaiting()) badge.textContent = t("domainVerifying");
+    else badge.textContent = t("unverified");
     row.appendChild(badge);
 
     const explorer = document.createElement("a");
@@ -413,19 +478,20 @@
     pending.hidden = validatorLiveAllowed();
     pending.textContent = t("pendingKey");
 
-    const showValidator = validatorLiveAllowed();
+    const showValidator = validatorLiveAllowed() && validatorObserved();
+    const fallback = validatorMetricFallback();
     const v = state.validator;
     const a1 = v && v.agreement_1h;
     const a24 = v && v.agreement_24h;
     const a30 = v && v.agreement_30day;
     $("metrics").innerHTML = [
-      metric(t("agreement1h"), showValidator && a1 ? pct(a1.score) : t("unavailable"), a1 && showValidator ? t("missed") + ": " + a1.missed + " / " + a1.total : ""),
-      metric(t("agreement24h"), showValidator && a24 ? pct(a24.score) : t("unavailable"), a24 && showValidator ? t("missed") + ": " + a24.missed + " / " + a24.total : ""),
-      metric(t("agreement30d"), showValidator && a30 ? pct(a30.score) : t("unavailable"), a30 && showValidator ? t("missed") + ": " + a30.missed + " / " + a30.total : ""),
-      metric(t("observed"), showValidator && a24 ? fmt(a24.total - a24.missed) : t("unavailable"), t("agreement24h")),
-      metric(t("version"), showValidator ? fmt((state.scan && state.scan.server_version && state.scan.server_version.version) || (v && v.server_version)) : t("unavailable")),
-      metric(t("chain"), showValidator && v ? fmt(v.current_index) : t("unavailable"), v && showValidator && v.chain ? v.chain : ""),
-      metric(t("lastSeen"), showValidator && state.scan && state.scan.last_seen ? when(state.scan.last_seen) : t("unavailable")),
+      metric(t("agreement1h"), showValidator && a1 ? pct(a1.score) : fallback, a1 && showValidator ? t("missed") + ": " + a1.missed + " / " + a1.total : ""),
+      metric(t("agreement24h"), showValidator && a24 ? pct(a24.score) : fallback, a24 && showValidator ? t("missed") + ": " + a24.missed + " / " + a24.total : ""),
+      metric(t("agreement30d"), showValidator && a30 ? pct(a30.score) : fallback, a30 && showValidator ? t("missed") + ": " + a30.missed + " / " + a30.total : ""),
+      metric(t("observed"), showValidator && a24 ? fmt(a24.total - a24.missed) : fallback, t("agreement24h")),
+      metric(t("version"), showValidator ? fmt((state.scan && state.scan.server_version && state.scan.server_version.version) || (v && v.server_version)) : fallback),
+      metric(t("chain"), showValidator && v ? fmt(v.current_index) : fallback, v && showValidator && v.chain ? v.chain : ""),
+      metric(t("lastSeen"), showValidator && state.scan && state.scan.last_seen ? when(state.scan.last_seen) : fallback),
       metric(t("ledgerIndex"), state.network ? fmt(state.network.ledgerIndex) : t("loading")),
     ].join("");
 
@@ -433,7 +499,7 @@
     const voteRoot = $("votes");
     voteRoot.innerHTML = "";
     if (!showValidator || !votes.length) {
-      voteRoot.textContent = t("noVotes");
+      voteRoot.textContent = activationWaiting() ? t("activationPending") : t("noVotes");
     } else {
       votes.forEach((item) => {
         const chip = document.createElement("span");
@@ -446,7 +512,7 @@
     const n = state.network || {};
     $("network").innerHTML = [
       [t("ledgerIndex"), fmt(n.ledgerIndex)],
-      [t("closeTime"), fmt(n.closeTime)],
+      [t("closeTime"), n.closeTime ? formatTorontoDateTime(n.closeTime) : (state.network ? t("unavailable") : t("loading"))],
       [t("txCount"), fmt(n.txCount)],
       [t("ledgerHash"), shortHash(n.hash)],
       [t("baseFee"), n.baseFee != null ? n.baseFee + " drops" : t("unavailable")],
@@ -476,7 +542,7 @@
     const enabled = Object.values(features).filter((f) => f && f.enabled).length;
     state.network = {
       ledgerIndex: led.ledger_index || vl.seq,
-      closeTime: led.close_time_human || led.close_time_iso,
+      closeTime: led.close_time_iso || (led.close_time != null ? new Date((Number(led.close_time) + 946684800) * 1000).toISOString() : led.close_time_human),
       txCount: Array.isArray(led.transactions) ? led.transactions.length : null,
       hash: led.ledger_hash || led.hash || vl.hash,
       baseFee: (fee.drops && fee.drops.base_fee) || null,
@@ -543,6 +609,18 @@
 
   document.querySelectorAll(".langs button").forEach((btn) => {
     btn.addEventListener("click", () => setLang(btn.dataset.lang));
+  });
+
+  $("copy-key").addEventListener("click", async () => {
+    const key = state.key || cfg.VALIDATOR_PUBLIC_KEY || "";
+    const btn = $("copy-key");
+    try {
+      await navigator.clipboard.writeText(key);
+      btn.textContent = t("copiedKey");
+    } catch (_) {
+      btn.textContent = t("copyFailed");
+    }
+    setTimeout(() => { btn.textContent = t("copyKey"); }, 1600);
   });
 
   setLang(initLang());

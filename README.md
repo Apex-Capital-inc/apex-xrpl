@@ -1,1 +1,1 @@
-APEX XRPL validator site — https://xrpl.apexcapital.finance
+APEX XRPL validator site: https://xrpl.apexcapital.finance

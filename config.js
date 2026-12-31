@@ -10,5 +10,5 @@ window.APEX_XRPL_CONFIG = {
   TOML_PATH: "/.well-known/xrp-ledger.toml",
   COMPANY: "Apex Capital Inc.",
   LOCATION: "Québec, Canada",
-  SLOGAN: "Building A Better Tomorrow Together",
+  SLOGAN: "Building a Better Tomorrow, Together",
 };

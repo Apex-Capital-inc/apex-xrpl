@@ -5,6 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>APEX XRPL | Validateur XRP Ledger d'Apex Capital Inc.</title>
   <meta name="description" content="Validateur XRPL exploité par Apex Capital Inc. au Québec, Canada. Indicateurs publics de performance, sans récompense financière." />
+  <link rel="canonical" href="https://xrpl.apexcapital.finance/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://xrpl.apexcapital.finance/" />
+  <meta property="og:title" content="APEX XRPL | Validateur XRP Ledger d'Apex Capital Inc." />
+  <meta property="og:description" content="Validateur XRPL exploité par Apex Capital Inc. au Québec, Canada. Indicateurs publics de performance, sans récompense financière." />
+  <meta property="og:image" content="https://xrpl.apexcapital.finance/og-image.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="APEX XRPL Validator" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="APEX XRPL | Validateur XRP Ledger d'Apex Capital Inc." />
+  <meta name="twitter:description" content="Validateur XRPL exploité par Apex Capital Inc. au Québec, Canada. Indicateurs publics de performance, sans récompense financière." />
+  <meta name="twitter:image" content="https://xrpl.apexcapital.finance/og-image.png" />
   <link rel="icon" href="favicon.png" type="image/png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -39,6 +52,22 @@
       <p class="muted" id="status"></p>
     </section>
 
+    <section class="panel" aria-labelledby="identity-title">
+      <h2 id="identity-title" data-i18n="identityTitle">Clé publique maître</h2>
+      <p class="muted" data-i18n="identityLead"></p>
+      <div class="key-row">
+        <code class="master-key" id="master-key"></code>
+        <button type="button" class="copy-btn" id="copy-key" data-i18n="copyKey">Copier la clé</button>
+      </div>
+      <p class="sources identity-links">
+        <a id="xrpscan-link" href="https://xrpscan.com/validator/nHBRhtk5BG69iqVpgkZnxf8mmyZp2WP3Rd1fg1YHSo4YeDgpcNoH" target="_blank" rel="noopener noreferrer" data-i18n="xrpscanLink">Voir sur XRPScan</a>
+        ·
+        <a id="toml-identity-link" href="/.well-known/xrp-ledger.toml" target="_blank" rel="noopener noreferrer" data-i18n="checkToml">Lire xrp-ledger.toml</a>
+      </p>
+      <h3 data-i18n="verifyTitle">Comment vérifier</h3>
+      <ol class="verify-steps" id="verify-steps"></ol>
+    </section>
+
     <section aria-labelledby="perf-title">
       <h2 id="perf-title" data-i18n="perfTitle">Indicateurs de performance</h2>
       <p class="muted" data-i18n="perfLead"></p>
@@ -71,7 +100,12 @@
         <a href="https://xrpl.org/docs/concepts/networks-and-servers/amendments" target="_blank" rel="noopener noreferrer">xrpl.org amendments</a> ·
         <a href="https://xrpl.org/docs/references/xrp-ledger-toml" target="_blank" rel="noopener noreferrer">xrp-ledger.toml</a> ·
         <a href="https://data.xrpl.org/docs/API" target="_blank" rel="noopener noreferrer">Validator History Service</a> ·
-        <a href="https://xrplcluster.com/" target="_blank" rel="noopener noreferrer">xrplcluster.com</a>
+        <a href="https://xrplcluster.com/" target="_blank" rel="noopener noreferrer">xrplcluster.com</a> ·
+        <a href="https://xrpscan.com/validator/nHBRhtk5BG69iqVpgkZnxf8mmyZp2WP3Rd1fg1YHSo4YeDgpcNoH" target="_blank" rel="noopener noreferrer">XRPScan</a>
+      </p>
+      <p class="sources related-links">
+        <a href="https://apexcapital.finance/apex-atlas" target="_blank" rel="noopener noreferrer">Apex Atlas</a> ·
+        <a href="https://apexcapital.finance/institut" target="_blank" rel="noopener noreferrer">Apex Institute</a>
       </p>
       <p class="muted" id="updated"></p>
     </section>
@@ -79,7 +113,11 @@
 
   <footer class="wrap">
     <img class="company-logo" src="apex-logo-capital-light.png" alt="Apex Capital Inc." />
-    <p class="slogan">Building A Better Tomorrow Together</p>
+    <p class="slogan">Building a Better Tomorrow, Together</p>
+    <p class="sources related-links">
+      <a href="https://apexcapital.finance/apex-atlas" target="_blank" rel="noopener noreferrer">Apex Atlas</a> ·
+      <a href="https://apexcapital.finance/institut" target="_blank" rel="noopener noreferrer">Apex Institute</a>
+    </p>
     <p data-i18n="disclaimer"></p>
     <p>Apex Capital Inc. · Québec, Canada</p>
   </footer>
