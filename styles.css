@@ -6,6 +6,7 @@
   --ink: #ffffff;
   --muted: #8fa3c0;
   --blue: #1e8cff;
+  --blue-active: #0b63ce;
   --ok: #7dcea0;
   --pending: #8fa3c0;
   --danger: #e08a8a;
@@ -82,8 +83,8 @@ a:hover { color: #fff; }
 }
 .langs button[aria-pressed="true"] {
   color: #ffffff;
-  background: var(--blue);
-  border-color: var(--blue);
+  background: var(--blue-active);
+  border-color: var(--blue-active);
 }
 
 .hero {
@@ -165,6 +166,45 @@ h1 { font-size: clamp(1.8rem, 5vw, 3rem); line-height: 1.15; margin: 0 0 12px; }
   padding: 16px;
   color: var(--muted);
 }
+
+.key-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 0 10px;
+}
+.master-key {
+  flex: 1 1 280px;
+  display: block;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: rgba(6, 12, 24, 0.55);
+  color: #ffffff;
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.copy-btn {
+  border: 1px solid var(--blue-active);
+  background: var(--blue-active);
+  color: #ffffff;
+  border-radius: 999px;
+  padding: 10px 16px;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+}
+.copy-btn:hover { filter: brightness(1.08); }
+.identity-links { margin: 0 0 16px; }
+.verify-steps {
+  margin: 8px 0 0;
+  padding-left: 1.3rem;
+  color: var(--muted);
+}
+.verify-steps li { margin: 0 0 8px; }
+.related-links { margin-top: 10px; }
 
 .launch-panel {
   margin: 8px auto 18px;
